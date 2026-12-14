@@ -1,0 +1,76 @@
+name: verify-windows-argv
+# fork-only: before = upstream master src/ + new test, after = fix branch.
+on:
+  push:
+    branches: [agent/windows-argv-verify-7c1e]
+  workflow_dispatch:
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [before, after]
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: use upstream master sources (before)
+        if: matrix.variant == 'before'
+        shell: bash
+        run: |
+          git checkout 6693cc70f469d0b76056963037f5a6582dccbafd -- src
+          git diff --stat HEAD
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          path-type: inherit
+          release: true
+          update: true
+          install: >-
+            base-devel
+            p7zip
+            autotools
+            mingw-w64-x86_64-toolchain
+            mingw-w64-x86_64-autotools
+      - name: build
+        shell: msys2 {0}
+        run: |
+          ./bootstrap > /dev/null
+          ./configure > /dev/null
+          make > /dev/null
+          make install > /dev/null
+          git log -1 --format='HEAD %H %s'
+          ros version
+      - name: setup sbcl-bin
+        shell: msys2 {0}
+        run: ros setup
+      - name: repro (msys2 bash)
+        shell: msys2 {0}
+        run: |
+          ros -e '(print (sb-ext:native-namestring sb-ext:*core-pathname*))' -e '(print (sb-ext:native-namestring sb-ext:*runtime-pathname*))'
+          ros -e '(print "a\\b c\"d\\")'
+          printf '%s\n' '#!/bin/sh' '#|-*- mode:lisp -*-|#' '#|' 'exec ros -Q -- $0 "$@"' '|#' '(defun main (&rest argv) (format t "~{[~a]~%~}" argv))' > args.ros
+          ros args.ros 'C:\a b\' 'x"y' 'C:\Program Files\x' 'plain\\two'
+      - name: repro (cmd)
+        shell: cmd
+        run: |
+          set PATH=C:\msys64\usr\local\bin;%PATH%
+          ros -e "(print (sb-ext:native-namestring sb-ext:*core-pathname*))"
+      - name: suite (run-prove roswell-test.asd)
+        shell: msys2 {0}
+        continue-on-error: true
+        run: |
+          ros install prove > /dev/null
+          RP="$(cygpath "$USERPROFILE")/.roswell/bin/run-prove"
+          ls -l "$(dirname "$RP")"
+          ros "$RP" roswell-test.asd 2>&1 | tee suite.log
+          exit ${PIPESTATUS[0]}
+      - name: summary
+        if: always()
+        shell: bash
+        run: |
+          echo "variant=${{ matrix.variant }}"
+          grep -n -E "✓|×|passed|failed|unchanged" suite.log | tail -60 || true
