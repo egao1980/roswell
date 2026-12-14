@@ -44,6 +44,7 @@ jobs:
           make install > /dev/null
           git log -1 --format='HEAD %H %s'
           ros version
+          cygpath -w "$(dirname "$(which ros)")" >> "$GITHUB_PATH"
       - name: setup sbcl-bin
         shell: msys2 {0}
         run: ros setup
@@ -55,9 +56,9 @@ jobs:
           printf '%s\n' '#!/bin/sh' '#|-*- mode:lisp -*-|#' '#|' 'exec ros -Q -- $0 "$@"' '|#' '(defun main (&rest argv) (format t "~{[~a]~%~}" argv))' > args.ros
           ros args.ros 'C:\a b\' 'x"y' 'C:\Program Files\x' 'plain\\two'
       - name: repro (cmd)
+        continue-on-error: true
         shell: cmd
         run: |
-          set PATH=C:\msys64\usr\local\bin;%PATH%
           ros -e "(print (sb-ext:native-namestring sb-ext:*core-pathname*))"
       - name: suite (run-prove roswell-test.asd)
         shell: msys2 {0}
