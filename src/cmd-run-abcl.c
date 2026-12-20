@@ -1,5 +1,18 @@
 #include "opt.h"
 
+#ifdef HAVE_WINDOWS_H
+/* Full path of the first java on PATH, or "" when there is none. */
+static char* abcl_java(void) {
+  char* p=system_("cmd /c where java");
+  int i;
+  if(!p)
+    return q("");
+  for(i=0;p[i]&&p[i]!='\r'&&p[i]!='\n';++i);
+  p[i]='\0';
+  return p;
+}
+#endif
+
 char** cmd_run_abcl(int argc,char** argv,struct sub_command* cmd) {
   char* home=configdir();
   char* arch=uname_m();
@@ -19,6 +32,18 @@ char** cmd_run_abcl(int argc,char** argv,struct sub_command* cmd) {
 
   s(arch),s(os);
 
+#ifdef HAVE_WINDOWS_H
+  /* The "abcl" launcher the installer writes is a shell script. Windows
+     cannot start it, so run java on the jars the same way it does. */
+  if(strcmp("system",version)!=0) {
+    ret=conss(abcl_java(),ret);
+    ret=conss(q("-Xmx4g"),ret);
+    ret=conss(q("-cp"),ret);
+    ret=conss(cat(home,impl_path,DIRSEP,"abcl-contrib.jar",NULL),ret);
+    ret=conss(q("-jar"),ret);
+    ret=conss(cat(home,impl_path,DIRSEP,"abcl.jar",NULL),ret);
+  }else
+#endif
   ret=conss((strcmp("system",version)==0)?truename(which("abcl")):cat(home,impl_path,DIRSEP,"abcl",EXE_EXTENTION,NULL),ret);
   /* runtime options from here */
   ret=conss(q("--noinform"),ret);
